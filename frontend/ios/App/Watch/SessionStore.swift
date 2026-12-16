@@ -1,4 +1,5 @@
 import Foundation
+import CoreMotion
 import HealthKit
 import SwiftUI
 import UIKit
@@ -33,7 +34,10 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             if !isDemo, state != oldValue { save() }
             // The page changed without a swipe (Done moved on, a snapshot): a moment without taps.
             if state.entryIndex != oldValue.entryIndex { touchLock.lock(at: Date()) }
-            if state.workout?.id != oldValue.workout?.id { watchIdle() }
+            if state.workout?.id != oldValue.workout?.id {
+                watchIdle()
+                stopRepDetection(resetSet: true)
+            }
         }
     }
 
@@ -84,6 +88,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
 
     /// Apple Health: the workout session, its heart rate, and the switch (WorkoutManager).
     let health = WorkoutManager()
+    /// Motion counter for supported strength exercises; owned by the active Watch session.
+    private let repMotionCounter = RepMotionCounter()
     /// The running workout's animations, by exercise id, from the phone.
     @Published private(set) var clips: [String: ClipFrames] = [:]
     /// What happened to the animations, newest last (the hidden debug screen).
@@ -144,6 +150,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     /// A set picked by hand in an exercise (entry index → set index); otherwise the first not done.
     @Published private var picked: [Int: Int] = [:]
 
+    /// The set key whose live rep count is being retained across page changes and phone snapshots.
+    private var repDetectionSetKey: String?
     /// When the set now up began: the end of the rest before it, or the start of the session.
     private var setStartedAt = Date()
     /// The last Done, against a double tap.
@@ -728,18 +736,76 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         }
     }
 
+    /// Stable identity for the active set, including side for unilateral exercises.
+    private var currentRepDetectionKey: String? {
+        guard let w = workout, let e = entry, let si = setIndex,
+              e.sets.indices.contains(si), !e.isTimed, !e.isCardio,
+              RepMotionProfile.forEntry(e) != nil else { return nil }
+        let row = e.sets[si]
+        return "\(w.id ?? "watch")|\(entryIndex)|\(e.id)|\(si)|\(row.sid ?? "")|\(row.sideUp ?? "-")"
+    }
+
+    /// Start or resume motion counting only while the live set page is actually active.
+    func updateRepDetection() {
+        guard !isDemo, tab == .set, viewing == nil, !restPanel,
+              holdCountFrom == nil, holdEndsAt == nil, workoutPausedAt == nil else {
+            stopRepDetection()
+            return
+        }
+        guard let e = entry, let si = setIndex, e.sets.indices.contains(si),
+              !e.isTimed, !e.isCardio,
+              let profile = RepMotionProfile.forEntry(e),
+              repMotionCounter.isAvailable else {
+            stopRepDetection(resetSet: true)
+            return
+        }
+
+        let key = currentRepDetectionKey ?? ""
+        if repDetectionSetKey != key {
+            repMotionCounter.stop()
+            repDetectionSetKey = key
+            // The plan's target is not the actual count. A supported set starts at zero.
+            reps = 0
+        }
+        guard !repMotionCounter.isRunning else { return }
+
+        let entryIndexForCallback = entryIndex
+        let started = repMotionCounter.start(profile: profile, initialCount: Int(reps.rounded())) { [weak self] count in
+            guard let self = self, self.repDetectionSetKey == key,
+                  self.tab == .set, self.entryIndex == entryIndexForCallback,
+                  self.setIndex == si, self.viewing == nil, !self.restPanel,
+                  self.workoutPausedAt == nil else { return }
+            self.reps = Double(count)
+        }
+        if !started { stopRepDetection(resetSet: true) }
+    }
+
+    /// Stop sensing but retain this set's count when the lifter leaves the set page temporarily.
+    func stopRepDetection(resetSet: Bool = false) {
+        repMotionCounter.stop()
+        if resetSet { repDetectionSetKey = nil }
+    }
+
+    /// Manual Crown/keypad corrections become the detector's new count, not a value it overwrites.
+    func setRepsManually(_ value: Double) {
+        let clean = max(0, value.rounded())
+        reps = clean
+        if repDetectionSetKey != nil { repMotionCounter.setCount(Int(clean)) }
+    }
+
     /// The weight and reps the crown starts from: the set's own target.
     func loadTargets() {
         // A set being fixed that is no longer done (unticked on the phone): nothing left to fix.
         if let v = viewing, fixRow(v) == nil { viewing = nil }
         guard let e = entry else { return }
+        let preserveDetectedReps = currentRepDetectionKey != nil && currentRepDetectionKey == repDetectionSetKey
         let s = setIndex.map { e.sets[$0] } ?? e.sets.last
         if let row = s, let side = row.sideUp, let one = row.sides?[side] {
             weight = one.w ?? row.w ?? 0
-            reps = one.r ?? 0
+            if !preserveDetectedReps { reps = one.r ?? 0 }
         } else {
             weight = s?.w ?? 0
-            reps = s?.r ?? 0
+            if !preserveDetectedReps { reps = s?.r ?? 0 }
         }
         seconds = s?.sec ?? 30
     }
@@ -754,6 +820,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         if heldFor == nil, let last = lastTick, Date().timeIntervalSince(last) < 0.7 { return }
         // In a superset the page flips to the partner: a slower second tap would log its set.
         if heldFor == nil, !touchAllowed { return }
+        stopRepDetection(resetSet: true)
         lastTick = Date()
         ackRestOver()
         let ei = entryIndex
@@ -1393,6 +1460,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         let ended = workout
         let (next, event) = SessionCore.finish(state, at: now, id: UUID().uuidString, idle: idle, left: left)
         guard let ev = event else { return }
+        stopRepDetection(resetSet: true)
         if let w = ended { summary = SessionCore.summary(w, end: now, startedAt: workoutSeenAt.map { $0.timeIntervalSince1970 * 1000 }) }
         ran(ended?.id)
         health.end(save: true, at: end) { [weak self] totals in self?.addTotals(totals) }
@@ -1411,6 +1479,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         closeRest(at: Date())
         let (next, event) = SessionCore.finish(state, at: Date().timeIntervalSince1970 * 1000, id: UUID().uuidString, discard: true)
         guard let ev = event else { return }
+        stopRepDetection(resetSet: true)
         health.end(save: false)
         stopHoldCount()
         stopHold()
@@ -2088,4 +2157,257 @@ enum Haptics {
     static func restCount() { play([(0, .notification)]) }
     static func ask() { play([(0, .notification), (0.6, .notification)]) }
     static func discarded() { play([(0, .stop)]) }
+}
+
+
+// MARK: - Apple Watch automatic repetition detection
+
+/// Conservative first-pass profiles. The wrist's dominant rotation axis is learned per set,
+/// so left- and right-wrist wear and small differences in watch orientation are tolerated.
+private struct RepMotionProfile {
+    let minimumPhaseAngle: Double
+    let minimumRate: Double
+    let reversalDuration: TimeInterval
+    let minimumRepDuration: TimeInterval
+    let maximumRepDuration: TimeInterval
+
+    static func forEntry(_ entry: Entry) -> RepMotionProfile? {
+        let name = "\(entry.id) \(entry.name)"
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+
+        if name.contains("curl") && !name.contains("leg curl") {
+            return RepMotionProfile(minimumPhaseAngle: 0.22, minimumRate: 0.13,
+                                    reversalDuration: 0.10, minimumRepDuration: 0.45,
+                                    maximumRepDuration: 5.5)
+        }
+        if name.contains("shoulder press") || name.contains("overhead press") ||
+            name.contains("military press") {
+            return RepMotionProfile(minimumPhaseAngle: 0.18, minimumRate: 0.11,
+                                    reversalDuration: 0.10, minimumRepDuration: 0.45,
+                                    maximumRepDuration: 5.5)
+        }
+        if name.contains("lateral raise") || name.contains("side raise") {
+            return RepMotionProfile(minimumPhaseAngle: 0.16, minimumRate: 0.10,
+                                    reversalDuration: 0.10, minimumRepDuration: 0.45,
+                                    maximumRepDuration: 5.5)
+        }
+        return nil
+    }
+}
+
+/// A small alternating-rotation state machine. It counts a full out-and-back cycle, not each
+/// acceleration peak, which helps reject incidental wrist movement and double counts.
+private final class RepMotionCounter {
+    private struct Sample {
+        let timestamp: TimeInterval
+        let rate: [Double]
+    }
+
+    private let manager = CMMotionManager()
+    private var profile: RepMotionProfile?
+    private var count = 0
+    private var onCount: ((Int) -> Void)?
+    private var calibration: [Sample] = []
+    private var axis: [Double]?
+    private var lastTimestamp: TimeInterval?
+
+    // 0: waiting, 1: first half of a rep, 2: return half.
+    private var phase = 0
+    private var cycleSign = 0
+    private var phaseOneAngle = 0.0
+    private var phaseTwoAngle = 0.0
+    private var repStartedAt: TimeInterval?
+    private var pendingSign = 0
+    private var pendingAngle = 0.0
+    private var pendingDuration = 0.0
+
+    private(set) var isRunning = false
+    var isAvailable: Bool { manager.isDeviceMotionAvailable }
+
+    func start(profile: RepMotionProfile, initialCount: Int, onCount: @escaping (Int) -> Void) -> Bool {
+        stop()
+        guard manager.isDeviceMotionAvailable else { return false }
+
+        self.profile = profile
+        count = max(0, initialCount)
+        self.onCount = onCount
+        calibration = []
+        axis = nil
+        lastTimestamp = nil
+        resetCycle()
+
+        manager.deviceMotionUpdateInterval = 1.0 / 50.0
+        manager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: OperationQueue.main) { [weak self] motion, error in
+            guard let self = self, let motion = motion, error == nil else { return }
+            self.consume(motion)
+        }
+        isRunning = true
+        return true
+    }
+
+    func stop() {
+        manager.stopDeviceMotionUpdates()
+        isRunning = false
+        onCount = nil
+        profile = nil
+        calibration.removeAll(keepingCapacity: true)
+        axis = nil
+        lastTimestamp = nil
+        resetCycle()
+    }
+
+    func setCount(_ value: Int) {
+        count = max(0, value)
+    }
+
+    private func consume(_ motion: CMDeviceMotion) {
+        let sample = Sample(timestamp: motion.timestamp,
+                            rate: [motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z])
+        if axis == nil {
+            calibration.append(sample)
+            guard calibration.count >= 40 else { return }
+            axis = principalAxis(from: calibration)
+            let buffered = calibration
+            calibration.removeAll(keepingCapacity: true)
+            lastTimestamp = nil
+            for item in buffered { process(item) }
+            return
+        }
+        process(sample)
+    }
+
+    /// Principal component of the first 0.8 seconds of wrist angular velocity.
+    private func principalAxis(from samples: [Sample]) -> [Double] {
+        guard samples.count > 2 else { return [1, 0, 0] }
+        let mean = (0..<3).map { index in
+            samples.reduce(0.0) { $0 + $1.rate[index] } / Double(samples.count)
+        }
+        var covariance = Array(repeating: Array(repeating: 0.0, count: 3), count: 3)
+        for sample in samples {
+            let centered = (0..<3).map { sample.rate[$0] - mean[$0] }
+            for i in 0..<3 {
+                for j in 0..<3 {
+                    covariance[i][j] += centered[i] * centered[j]
+                }
+            }
+        }
+
+        var vector = [0.577350269, 0.577350269, 0.577350269]
+        for _ in 0..<16 {
+            var next = [0.0, 0.0, 0.0]
+            for i in 0..<3 {
+                for j in 0..<3 { next[i] += covariance[i][j] * vector[j] }
+            }
+            let norm = sqrt(next.reduce(0.0) { $0 + $1 * $1 })
+            if norm < 1e-9 { return [1, 0, 0] }
+            vector = next.map { $0 / norm }
+        }
+        return vector
+    }
+
+    private func process(_ sample: Sample) {
+        guard let axis = axis, let profile = profile else { return }
+        guard let previous = lastTimestamp else {
+            lastTimestamp = sample.timestamp
+            return
+        }
+        let dt = sample.timestamp - previous
+        lastTimestamp = sample.timestamp
+        guard dt > 0, dt <= 0.15 else {
+            resetCycle()
+            return
+        }
+
+        let rate = sample.rate[0] * axis[0] + sample.rate[1] * axis[1] + sample.rate[2] * axis[2]
+        let speed = abs(rate)
+        guard speed >= profile.minimumRate else {
+            clearPending()
+            return
+        }
+        let direction = rate >= 0 ? 1 : -1
+        let angle = speed * dt
+
+        if phase == 0 {
+            beginCycle(direction: direction, angle: angle, at: sample.timestamp)
+            return
+        }
+
+        if let started = repStartedAt, sample.timestamp - started > profile.maximumRepDuration {
+            resetCycle()
+            beginCycle(direction: direction, angle: angle, at: sample.timestamp)
+            return
+        }
+
+        if phase == 1 {
+            if direction == cycleSign {
+                phaseOneAngle += angle
+                clearPending()
+            } else {
+                accumulatePending(direction: direction, angle: angle, dt: dt)
+                if pendingDuration >= profile.reversalDuration {
+                    phase = 2
+                    phaseTwoAngle = pendingAngle
+                    clearPending()
+                }
+            }
+            return
+        }
+
+        if direction == -cycleSign {
+            phaseTwoAngle += angle
+            clearPending()
+        } else {
+            accumulatePending(direction: direction, angle: angle, dt: dt)
+            if pendingDuration >= profile.reversalDuration {
+                let duration = sample.timestamp - (repStartedAt ?? sample.timestamp)
+                let nextAngle = pendingAngle
+                let nextStart = sample.timestamp - pendingDuration
+                let nextDirection = direction
+
+                if phaseOneAngle >= profile.minimumPhaseAngle,
+                   phaseTwoAngle >= profile.minimumPhaseAngle,
+                   duration >= profile.minimumRepDuration,
+                   duration <= profile.maximumRepDuration {
+                    count += 1
+                    onCount?(count)
+                }
+
+                beginCycle(direction: nextDirection, angle: nextAngle, at: nextStart)
+            }
+        }
+    }
+
+    private func beginCycle(direction: Int, angle: Double, at timestamp: TimeInterval) {
+        phase = 1
+        cycleSign = direction
+        phaseOneAngle = angle
+        phaseTwoAngle = 0
+        repStartedAt = timestamp
+        clearPending()
+    }
+
+    private func accumulatePending(direction: Int, angle: Double, dt: Double) {
+        if pendingSign != direction {
+            pendingSign = direction
+            pendingAngle = 0
+            pendingDuration = 0
+        }
+        pendingAngle += angle
+        pendingDuration += dt
+    }
+
+    private func clearPending() {
+        pendingSign = 0
+        pendingAngle = 0
+        pendingDuration = 0
+    }
+
+    private func resetCycle() {
+        phase = 0
+        cycleSign = 0
+        phaseOneAngle = 0
+        phaseTwoAngle = 0
+        repStartedAt = nil
+        clearPending()
+    }
 }

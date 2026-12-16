@@ -2176,19 +2176,19 @@ private struct RepMotionProfile {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
 
         if name.contains("curl") && !name.contains("leg curl") {
-            return RepMotionProfile(minimumPhaseAngle: 0.22, minimumRate: 0.13,
-                                    reversalDuration: 0.10, minimumRepDuration: 0.45,
+            return RepMotionProfile(minimumPhaseAngle: 0.30, minimumRate: 0.13,
+                                    reversalDuration: 0.12, minimumRepDuration: 0.45,
                                     maximumRepDuration: 5.5)
         }
         if name.contains("shoulder press") || name.contains("overhead press") ||
             name.contains("military press") {
-            return RepMotionProfile(minimumPhaseAngle: 0.18, minimumRate: 0.11,
-                                    reversalDuration: 0.10, minimumRepDuration: 0.45,
+            return RepMotionProfile(minimumPhaseAngle: 0.26, minimumRate: 0.11,
+                                    reversalDuration: 0.12, minimumRepDuration: 0.45,
                                     maximumRepDuration: 5.5)
         }
         if name.contains("lateral raise") || name.contains("side raise") {
-            return RepMotionProfile(minimumPhaseAngle: 0.16, minimumRate: 0.10,
-                                    reversalDuration: 0.10, minimumRepDuration: 0.45,
+            return RepMotionProfile(minimumPhaseAngle: 0.24, minimumRate: 0.10,
+                                    reversalDuration: 0.12, minimumRepDuration: 0.45,
                                     maximumRepDuration: 5.5)
         }
         return nil
@@ -2216,6 +2216,7 @@ private final class RepMotionCounter {
     private var cycleSign = 0
     private var phaseOneAngle = 0.0
     private var phaseTwoAngle = 0.0
+    private var phaseTwoQuietDuration = 0.0
     private var repStartedAt: TimeInterval?
     private var pendingSign = 0
     private var pendingAngle = 0.0
@@ -2263,9 +2264,19 @@ private final class RepMotionCounter {
     private func consume(_ motion: CMDeviceMotion) {
         let sample = Sample(timestamp: motion.timestamp,
                             rate: [motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z])
+        guard let profile = profile else { return }
+
         if axis == nil {
-            calibration.append(sample)
-            guard calibration.count >= 40 else { return }
+            // Do not calibrate against a stationary wrist. Wait for real movement samples so
+            // the learned axis reflects the exercise rather than sensor noise at rest.
+            let magnitude = sqrt(sample.rate.reduce(0.0) { $0 + $1 * $1 })
+            if magnitude >= profile.minimumRate * 1.5 {
+                calibration.append(sample)
+            } else if let last = calibration.last,
+                      motion.timestamp - last.timestamp > 0.5 {
+                calibration.removeAll(keepingCapacity: true)
+            }
+            guard calibration.count >= 20 else { return }
             axis = principalAxis(from: calibration)
             let buffered = calibration
             calibration.removeAll(keepingCapacity: true)
@@ -2276,18 +2287,15 @@ private final class RepMotionCounter {
         process(sample)
     }
 
-    /// Principal component of the first 0.8 seconds of wrist angular velocity.
+    /// Dominant axis of actual wrist rotation samples collected after movement begins.
+    /// The second-moment matrix works even when calibration contains mostly one movement phase.
     private func principalAxis(from samples: [Sample]) -> [Double] {
         guard samples.count > 2 else { return [1, 0, 0] }
-        let mean = (0..<3).map { index in
-            samples.reduce(0.0) { $0 + $1.rate[index] } / Double(samples.count)
-        }
         var covariance = Array(repeating: Array(repeating: 0.0, count: 3), count: 3)
         for sample in samples {
-            let centered = (0..<3).map { sample.rate[$0] - mean[$0] }
             for i in 0..<3 {
                 for j in 0..<3 {
-                    covariance[i][j] += centered[i] * centered[j]
+                    covariance[i][j] += sample.rate[i] * sample.rate[j]
                 }
             }
         }
@@ -2322,8 +2330,26 @@ private final class RepMotionCounter {
         let speed = abs(rate)
         guard speed >= profile.minimumRate else {
             clearPending()
+            if phase == 2 {
+                phaseTwoQuietDuration += dt
+                let duration = sample.timestamp - (repStartedAt ?? sample.timestamp)
+                if phaseOneAngle >= profile.minimumPhaseAngle,
+                   phaseTwoAngle >= profile.minimumPhaseAngle,
+                   duration >= profile.minimumRepDuration,
+                   duration <= profile.maximumRepDuration,
+                   phaseTwoQuietDuration >= profile.reversalDuration {
+                    // A completed rep can finish at a pause. Do not require the user to
+                    // begin the next repetition before recording the one just completed.
+                    count += 1
+                    onCount?(count)
+                    resetCycle()
+                }
+            } else {
+                phaseTwoQuietDuration = 0
+            }
             return
         }
+        phaseTwoQuietDuration = 0
         let direction = rate >= 0 ? 1 : -1
         let angle = speed * dt
 
@@ -2382,6 +2408,7 @@ private final class RepMotionCounter {
         cycleSign = direction
         phaseOneAngle = angle
         phaseTwoAngle = 0
+        phaseTwoQuietDuration = 0
         repStartedAt = timestamp
         clearPending()
     }
@@ -2407,6 +2434,7 @@ private final class RepMotionCounter {
         cycleSign = 0
         phaseOneAngle = 0
         phaseTwoAngle = 0
+        phaseTwoQuietDuration = 0
         repStartedAt = nil
         clearPending()
     }

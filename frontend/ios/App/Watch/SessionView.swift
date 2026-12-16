@@ -173,7 +173,15 @@ struct LivePage: View {
                 AllDonePanel().transition(.opacity)
             }
         }
+
         .animation(Motion.fade(reduceMotion, dimmed), value: panel)
+        .onAppear { store.updateRepDetection() }
+        .onDisappear { store.stopRepDetection() }
+        .onChange(of: panel) { _ in store.updateRepDetection() }
+        .onChange(of: store.tab) { _ in store.updateRepDetection() }
+        .onChange(of: store.shownRef) { _ in store.updateRepDetection() }
+        .onChange(of: store.workoutPausedAt != nil) { _ in store.updateRepDetection() }
+        .onChange(of: store.workout?.id) { _ in store.updateRepDetection() }
     }
 }
 

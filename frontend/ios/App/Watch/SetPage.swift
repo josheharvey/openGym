@@ -52,6 +52,13 @@ struct SetPanel: View {
                 Button("Skip set") { store.skipSet() }
                 Button("Cancel", role: .cancel) {}
             }
+            .onAppear { store.updateRepDetection() }
+            .onDisappear { store.stopRepDetection() }
+            .onChange(of: store.tab) { _ in store.updateRepDetection() }
+            .onChange(of: store.shownRef) { _ in store.updateRepDetection() }
+            .onChange(of: store.viewing != nil) { _ in store.updateRepDetection() }
+            .onChange(of: store.workoutPausedAt != nil) { _ in store.updateRepDetection() }
+            .onChange(of: store.workout?.id) { _ in store.updateRepDetection() }
         } else {
             ExerciseDonePanel()
         }
@@ -315,7 +322,7 @@ struct SetPanel: View {
         let clean = min(r.upperBound, max(r.lowerBound, field == .weight ? v : v.rounded()))
         switch field {
         case .weight: if fixing { store.fixW = clean } else { store.weight = clean }
-        case .reps: if fixing { store.fixR = clean } else { store.reps = clean }
+        case .reps: if fixing { store.fixR = clean } else { store.setRepsManually(clean) }
         case .seconds: if fixing { store.fixSec = clean } else { store.seconds = clean }
         }
     }

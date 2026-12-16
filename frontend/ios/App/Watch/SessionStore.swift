@@ -2300,7 +2300,11 @@ private final class RepMotionCounter {
             }
         }
 
-        var vector = [0.577350269, 0.577350269, 0.577350269]
+        // Seed power iteration on the axis with the strongest measured energy.
+        // A fixed equal-components seed can be orthogonal to a valid movement axis.
+        let seed = (0..<3).max { covariance[$0][$0] < covariance[$1][$1] } ?? 0
+        var vector = [0.0, 0.0, 0.0]
+        vector[seed] = 1
         for _ in 0..<16 {
             var next = [0.0, 0.0, 0.0]
             for i in 0..<3 {

@@ -255,6 +255,8 @@ export default {
   "{0} protein meals a day": "Bílkovinná jídla za den: {0}",
   "{0} activity imported": "Importované aktivity: {0}",
   "{0} activities imported": "Importované aktivity: {0}",
+  "{0} sport activities": "{0} sportovních aktivit",
+  "{0} active days": "{0} aktivních dnů",
   "{0} day logged in openNutrition": "Dny zapsané v openNutrition: {0}",
   "{0} days logged in openNutrition": "Dny zapsané v openNutrition: {0}",
   "Run": "Běh",

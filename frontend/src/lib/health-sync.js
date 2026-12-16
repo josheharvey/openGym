@@ -19,6 +19,7 @@
 //
 // The web build never gets here (MOBILE is a build-time flag).
 import { mergeHeartRate, mergeWeighIns, lacksHeartRate, mergeBodyComp } from './health-read.js'
+import { ageForBirthYear, hasCardioMetrics } from './cardio-strain.js'
 import { mergeVitals } from './vitals.js'
 import { mergeHealthActivities } from './activities.js'
 import { isoOf } from './format.ts'
@@ -405,7 +406,8 @@ async function readOnce(getState, force, now, applyFn) {
     for (const w of S?.workouts || []) {
       const end = Number(w?.end), start = Number(w?.start)
       if (!w?.id || !(start > 0) || !(end > start) || now - end > HR_WINDOW_MS || end > now) continue
-      if (!lacksHeartRate(w) && w.hr?.src !== src) continue
+      const needsZones = ageForBirthYear(S?.birthYear, now) !== null && !hasCardioMetrics(w)
+      if (!lacksHeartRate(w) && w.hr?.src !== src && !needsZones) continue
       if (tried[w.id] && now - Number(tried[w.id]) < every) continue
       try {
         const res = await p.HC.readHeartRate({ from: start, to: end + 5 * 60e3 })

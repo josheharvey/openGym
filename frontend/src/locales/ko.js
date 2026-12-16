@@ -255,6 +255,8 @@ export default {
   "{0} protein meals a day": "하루 단백질 식사 {0}번",
   "{0} activity imported": "활동 {0}개를 가져왔어요",
   "{0} activities imported": "활동 {0}개를 가져왔어요",
+  "{0} sport activities": "스포츠 활동 {0}개",
+  "{0} active days": "활동한 날 {0}일",
   "{0} day logged in openNutrition": "openNutrition에 기록한 날 {0}일",
   "{0} days logged in openNutrition": "openNutrition에 기록한 날 {0}일",
   "Run": "달리기",

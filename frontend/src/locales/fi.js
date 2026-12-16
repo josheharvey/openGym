@@ -245,6 +245,8 @@ export default {
   "{0} protein meals a day": "Proteiiniaterioita päivässä: {0}",
   "{0} activity imported": "{0} aktiviteetti tuotu",
   "{0} activities imported": "{0} aktiviteettia tuotu",
+  "{0} sport activities": "{0} urheiluaktiviteettia",
+  "{0} active days": "{0} aktiivista päivää",
   "{0} day logged in openNutrition": "{0} päivä kirjattu openNutritionissa",
   "{0} days logged in openNutrition": "{0} päivää kirjattu openNutritionissa",
   "Run": "Juoksu",

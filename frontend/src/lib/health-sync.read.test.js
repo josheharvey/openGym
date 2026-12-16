@@ -138,6 +138,22 @@ describe('heart rate', () => {
     expect(S.workouts[0].hr.src).toBe('watch')
   })
 
+  it('reads zone data for an Apple Watch workout without replacing the Watch readings', async () => {
+    vi.resetModules(); h.platform = 'ios'; hs = await import('./health-sync.js')
+    S.birthYear = 1990
+    const watch = { avg: 111, max: 140 }
+    S.workouts[0].entries[0].sets[0].hr = watch
+    S.workouts[0].hr = { avg: 110, max: 140, src: 'watch', n: 600 }
+    h.hr = dense(0, 600, 130)
+    await hs.enableRead('hr', getState, { apply })
+    expect(reads('readHeartRate')).toHaveLength(1)
+    expect(S.workouts[0].entries[0].sets[0].hr).toEqual(watch)
+    expect(S.workouts[0].hr).toMatchObject({
+      avg: 110, max: 140, src: 'watch',
+      zones: { version: 1, maxHr: 182.8, zoneSeconds: [0, 0, 600, 0, 0], loadPoints: 30 },
+    })
+  })
+
   it('a withdrawn permission is remembered, for Settings to offer asking again', async () => {
     await hs.enableRead('hr', getState, { apply })
     h.fail = 'permission'

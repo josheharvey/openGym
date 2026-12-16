@@ -255,6 +255,8 @@ export default {
   "{0} protein meals a day": "Günde {0} proteinli öğün",
   "{0} activity imported": "{0} aktivite içe aktarıldı",
   "{0} activities imported": "{0} aktivite içe aktarıldı",
+  "{0} sport activities": "{0} spor etkinliği",
+  "{0} active days": "{0} aktif gün",
   "{0} day logged in openNutrition": "openNutrition’da {0} gün kaydedildi",
   "{0} days logged in openNutrition": "openNutrition’da {0} gün kaydedildi",
   "Run": "Koşu",

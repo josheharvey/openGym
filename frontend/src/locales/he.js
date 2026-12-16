@@ -245,6 +245,8 @@ export default {
   "{0} protein meals a day": "{0} ארוחות חלבון ליום",
   "{0} activity imported": "{0} פעילות יובאה",
   "{0} activities imported": "יובאו {0} פעילויות",
+  "{0} sport activities": "{0} פעילויות ספורט",
+  "{0} active days": "{0} ימים פעילים",
   "{0} day logged in openNutrition": "{0} יום מתועד ב-openNutrition",
   "{0} days logged in openNutrition": "{0} ימים מתועדים ב-openNutrition",
   "Run": "ריצה",

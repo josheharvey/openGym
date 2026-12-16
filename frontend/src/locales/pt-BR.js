@@ -305,6 +305,8 @@ export const PT_BR_OVERRIDES = {
   "{0} protein meals a day": "{0} refeições proteicas por dia",
   "{0} activity imported": "{0} atividade importada",
   "{0} activities imported": "{0} atividades importadas",
+  "{0} sport activities": "{0} atividades esportivas",
+  "{0} active days": "{0} dias ativos",
   "{0} day logged in openNutrition": "{0} dia registrado no openNutrition",
   "{0} days logged in openNutrition": "{0} dias registrados no openNutrition",
   "Run": "Corrida",

@@ -191,7 +191,7 @@ describe('a workout led from the watch', () => {
     for (let i = 0; i < 2; i++) { await W.run(120_000); W.watch.tick(1, null, {}) }
     await W.run(60_000)
     const fin = W.watch.finish()
-    await W.run(5 * 3600e3)
+    await vi.advanceTimersByTimeAsync(5 * 3600e3)
     await W.settle()
     atRest()
     const w = saved(wid)

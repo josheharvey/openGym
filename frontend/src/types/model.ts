@@ -17,6 +17,29 @@ export type SetShape = 'straight' | 'dropset' | 'restpause'
 /** How an exercise is measured: weight × reps, a timed hold, cardio, or a carry over metres. */
 export type SetMode = 'reps' | 'time' | 'cardio' | 'distance'
 
+/** Aggregated heart-rate zones and weighted cardiovascular load for a completed workout. */
+export interface WorkoutHeartRateZones {
+  version: 1
+  method: 'weighted-zone-minutes-v1'
+  source: string
+  maxHr: number
+  sampleCount: number
+  coverageSeconds: number
+  /** Five Watch display zones, Z1 first. */
+  zoneSeconds: number[]
+  /** Six load bands: below 50%, then 50-60% through 90%+ of max HR. */
+  loadBandSeconds: number[]
+  loadPoints: number
+}
+
+export interface WorkoutHeartRate {
+  avg?: number
+  max?: number
+  src?: string
+  n?: number
+  zones?: WorkoutHeartRateZones
+}
+
 /** A weight drop after a drop set's main set: extra work on top of the row's own w × r. */
 export interface Drop { w?: number | null; r?: number | null }
 /** A rest-pause burst: a breakdown of the row's own `r`, never extra on top of it. */
@@ -101,6 +124,8 @@ export interface Workout {
   note?: string
   /** The device's IANA time zone when it was finished. */
   tz?: string
+  /** Session heart rate and its derived cardiovascular zone metrics. */
+  hr?: WorkoutHeartRate | null
   entries: Entry[]
   /** Volume as Finish stores it. */
   vol?: number

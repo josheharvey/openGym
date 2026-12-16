@@ -372,6 +372,19 @@ export function anchorsByWorkout(workouts: Workout[] | null | undefined, opts: F
 }
 
 /**
+ * Per-workout, per-muscle effective-set stimulus using the same 90-day RIR anchors
+ * and scoring rules as fatigueOf(). The returned Map is keyed by the original workout
+ * objects so callers can aggregate sessions without copying or mutating history.
+ */
+export function muscleLoadByWorkout(workouts: Workout[] | null | undefined, opts: FatigueOpts = {}): Map<Workout, MuscleWeights> {
+  const list = (workouts || []).filter(workout => Number.isFinite(workoutTimestamp(workout)))
+  const anchors = anchorsByWorkout(list, opts)
+  const out = new Map<Workout, MuscleWeights>()
+  for (const workout of list) out.set(workout, sessionEffSets(workout, anchors.get(workout), opts))
+  return out
+}
+
+/**
  * One set's RIR with its provenance: logged effort first, Epley-inverse estimate
  * against the workout's anchors second, null when intensity is unknowable. The same
  * precedence fatigue scoring uses, so stats and the map never disagree about a set.

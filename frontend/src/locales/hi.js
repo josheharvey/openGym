@@ -255,6 +255,8 @@ export default {
   "{0} protein meals a day": "रोज़ {0} प्रोटीन वाले भोजन",
   "{0} activity imported": "{0} गतिविधि इंपोर्ट हुई",
   "{0} activities imported": "{0} गतिविधियाँ इंपोर्ट हुईं",
+  "{0} sport activities": "{0} खेल गतिविधियाँ",
+  "{0} active days": "{0} सक्रिय दिन",
   "{0} day logged in openNutrition": "openNutrition में {0} दिन दर्ज",
   "{0} days logged in openNutrition": "openNutrition में {0} दिन दर्ज",
   "Run": "दौड़",

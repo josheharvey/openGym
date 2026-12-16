@@ -255,6 +255,8 @@ export default {
   "{0} protein meals a day": "{0} มื้อโปรตีนต่อวัน",
   "{0} activity imported": "นำเข้า {0} กิจกรรมแล้ว",
   "{0} activities imported": "นำเข้า {0} กิจกรรมแล้ว",
+  "{0} sport activities": "{0} กิจกรรมกีฬา",
+  "{0} active days": "{0} วันที่มีกิจกรรม",
   "{0} day logged in openNutrition": "บันทึกใน openNutrition {0} วัน",
   "{0} days logged in openNutrition": "บันทึกใน openNutrition {0} วัน",
   "Run": "วิ่ง",

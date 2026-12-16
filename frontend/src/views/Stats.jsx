@@ -59,6 +59,7 @@ import { isWarmupRow } from '../lib/workout-model.ts'
 import { exView, exUnitOf, shownWeight } from '../lib/ex-unit.js'
 import { isOn } from '../lib/modules.js'
 import { activityStimuli } from '../lib/activities.js'
+import TrainingLoadCard from '../components/TrainingLoadCard.jsx'
 import { isoRun } from '../lib/bidi.js'
 
 // Set 1 to 5 on the per-set chart — system colours, so each line keeps its hue in dark mode.
@@ -1098,6 +1099,8 @@ export default function Stats() {
       { id: 'dailyform', node: on('health') && <DailyFormCard S={S} /> },
       // Cardio minutes a week, with a goal if you set one (D#84).
       { id: 'cardio', node: workouts.length > 0 && <CardioWeekCard S={S} /> },
+      // Cardiovascular strain and muscle-specific load, in parallel units.
+      { id: 'trainingload', node: (workouts.length > 0 || Object.keys(S.activities || {}).length > 0) && <TrainingLoadCard S={S} now={now} bodyweightKg={profileBodyweightKg(S)} /> },
       { id: 'activity', node: <div className="card">
       <SeasonDeco spot="stats-heatmap" />
       <h2>{t('Activity (last 12 months)')}</h2>

@@ -255,6 +255,8 @@ export default {
   "{0} protein meals a day": "{0} Proteinmahlzeiten pro Tag",
   "{0} activity imported": "{0} Aktivität importiert",
   "{0} activities imported": "{0} Aktivitäten importiert",
+  "{0} sport activities": "{0} sportliche Aktivitäten",
+  "{0} active days": "{0} aktive Tage",
   "{0} day logged in openNutrition": "{0} Tag in openNutrition erfasst",
   "{0} days logged in openNutrition": "{0} Tage in openNutrition erfasst",
   "Run": "Laufen",

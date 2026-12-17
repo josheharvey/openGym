@@ -2170,10 +2170,40 @@ private struct RepMotionProfile {
     let reversalDuration: TimeInterval
     let minimumRepDuration: TimeInterval
     let maximumRepDuration: TimeInterval
+    enum Signal { case rotation, verticalTravel }
+    var signal: Signal = .rotation
+
+    // Experimental: estimated vertical travel from gravity-referenced wrist acceleration.
+    // The angle/rate fields are interpreted as metres and metres/second in this mode.
+    private static func vertical(_ travel: Double, rate: Double = 0.06) -> RepMotionProfile {
+        RepMotionProfile(minimumPhaseAngle: travel, minimumRate: rate,
+                         reversalDuration: 0.18, minimumRepDuration: 0.9,
+                         maximumRepDuration: 10.0, signal: .verticalTravel)
+    }
 
     static func forEntry(_ entry: Entry) -> RepMotionProfile? {
         let name = "\(entry.id) \(entry.name)"
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+
+        // No reliable wrist signal when the hand stays planted, braces the body,
+        // or holds a fixed support. Keep these exercises on the manual counter.
+        if name.contains("calf raise") || name.contains("crunch") ||
+            name.contains("push-up") || name.contains("push up") || name.contains("pushup") {
+            return nil
+        }
+
+        // Translation-dominant exercises: the wrist need not rotate with the load.
+        if name.contains("bench press") || name.contains("chest press") {
+            return vertical(0.10)
+        }
+        if name.contains("bent-over row") || name.contains("bent over row") ||
+            name.contains("incline row") || name.contains("pulldown") || name.contains("pull-down") {
+            return vertical(0.08)
+        }
+        if name.contains("full squat") || name.contains("barbell squat") ||
+            name.contains("romanian deadlift") {
+            return vertical(0.12)
+        }
 
         if name.contains("curl") && !name.contains("leg curl") {
             return RepMotionProfile(minimumPhaseAngle: 0.30, minimumRate: 0.13,
@@ -2191,11 +2221,22 @@ private struct RepMotionProfile {
                                     reversalDuration: 0.12, minimumRepDuration: 0.45,
                                     maximumRepDuration: 5.5)
         }
+        // Experimental rotation profiles use conservative thresholds until
+        // real, loaded sets establish which movements are reliably detectable.
+        if name.contains("triceps pressdown") || name.contains("triceps pushdown") ||
+            name.contains("skull crusher") || name.contains("lying triceps extension") ||
+            name.contains("face pull") || name.contains("external rotation") ||
+            name.contains("y-raise") || name.contains("y raise") ||
+            name.contains("incline fly") || name.contains("chest fly") {
+            return RepMotionProfile(minimumPhaseAngle: 0.26, minimumRate: 0.12,
+                                    reversalDuration: 0.14, minimumRepDuration: 0.65,
+                                    maximumRepDuration: 7.0)
+        }
         return nil
     }
 }
 
-/// A small alternating-rotation state machine. It counts a full out-and-back cycle, not each
+/// A small alternating-motion state machine. It counts a full out-and-back cycle, not each
 /// acceleration peak, which helps reject incidental wrist movement and double counts.
 private final class RepMotionCounter {
     private struct Sample {
@@ -2210,6 +2251,8 @@ private final class RepMotionCounter {
     private var calibration: [Sample] = []
     private var axis: [Double]?
     private var lastTimestamp: TimeInterval?
+    private var verticalTimestamp: TimeInterval?
+    private var verticalVelocity = 0.0
 
     // 0: waiting, 1: first half of a rep, 2: return half.
     private var phase = 0
@@ -2235,6 +2278,8 @@ private final class RepMotionCounter {
         calibration = []
         axis = nil
         lastTimestamp = nil
+        verticalTimestamp = nil
+        verticalVelocity = 0
         resetCycle()
 
         manager.deviceMotionUpdateInterval = 1.0 / 50.0
@@ -2254,6 +2299,8 @@ private final class RepMotionCounter {
         calibration.removeAll(keepingCapacity: true)
         axis = nil
         lastTimestamp = nil
+        verticalTimestamp = nil
+        verticalVelocity = 0
         resetCycle()
     }
 
@@ -2262,9 +2309,13 @@ private final class RepMotionCounter {
     }
 
     private func consume(_ motion: CMDeviceMotion) {
+        guard let profile = profile else { return }
+        if profile.signal == .verticalTravel {
+            consumeVertical(motion)
+            return
+        }
         let sample = Sample(timestamp: motion.timestamp,
                             rate: [motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z])
-        guard let profile = profile else { return }
 
         if axis == nil {
             // Do not calibrate against a stationary wrist. Wait for real movement samples so
@@ -2285,6 +2336,48 @@ private final class RepMotionCounter {
             return
         }
         process(sample)
+    }
+
+    /// Project gravity-free acceleration onto world vertical. A leaky integrator
+    /// estimates velocity without allowing sensor bias to accumulate indefinitely.
+    /// This is deliberately not a claim of absolute position or measured ROM.
+    private func consumeVertical(_ motion: CMDeviceMotion) {
+        let timestamp = motion.timestamp
+        guard let previous = verticalTimestamp else {
+            verticalTimestamp = timestamp
+            axis = [1, 0, 0]
+            lastTimestamp = timestamp
+            return
+        }
+        verticalTimestamp = timestamp
+        let dt = timestamp - previous
+        guard dt > 0, dt <= 0.15 else {
+            verticalVelocity = 0
+            lastTimestamp = timestamp
+            resetCycle()
+            return
+        }
+
+        let g = motion.gravity
+        let a = motion.userAcceleration
+        let norm = sqrt(g.x * g.x + g.y * g.y + g.z * g.z)
+        guard norm > 0.5 else {
+            verticalVelocity = 0
+            lastTimestamp = timestamp
+            resetCycle()
+            return
+        }
+        let acceleration = -9.80665 * (a.x * g.x + a.y * g.y + a.z * g.z) / norm
+        guard acceleration.isFinite else {
+            verticalVelocity = 0
+            lastTimestamp = timestamp
+            resetCycle()
+            return
+        }
+        let damping = exp(-dt / 0.8)
+        let input = abs(acceleration) < 0.12 ? 0 : acceleration
+        verticalVelocity = verticalVelocity * damping + input * 0.8 * (1 - damping)
+        process(Sample(timestamp: timestamp, rate: [verticalVelocity, 0, 0]))
     }
 
     /// Dominant axis of actual wrist rotation samples collected after movement begins.

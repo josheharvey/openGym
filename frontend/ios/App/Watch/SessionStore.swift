@@ -2176,20 +2176,20 @@ private struct RepMotionProfile {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
 
         if name.contains("curl") && !name.contains("leg curl") {
-            return RepMotionProfile(minimumPhaseAngle: 0.10, minimumRate: 0.055,
-                                    reversalDuration: 0.07, minimumRepDuration: 0.30,
-                                    maximumRepDuration: 7.0)
+            return RepMotionProfile(minimumPhaseAngle: 0.30, minimumRate: 0.13,
+                                    reversalDuration: 0.12, minimumRepDuration: 0.45,
+                                    maximumRepDuration: 5.5)
         }
         if name.contains("shoulder press") || name.contains("overhead press") ||
             name.contains("military press") {
-            return RepMotionProfile(minimumPhaseAngle: 0.09, minimumRate: 0.050,
-                                    reversalDuration: 0.07, minimumRepDuration: 0.30,
-                                    maximumRepDuration: 7.0)
+            return RepMotionProfile(minimumPhaseAngle: 0.26, minimumRate: 0.11,
+                                    reversalDuration: 0.12, minimumRepDuration: 0.45,
+                                    maximumRepDuration: 5.5)
         }
         if name.contains("lateral raise") || name.contains("side raise") {
-            return RepMotionProfile(minimumPhaseAngle: 0.08, minimumRate: 0.045,
-                                    reversalDuration: 0.07, minimumRepDuration: 0.30,
-                                    maximumRepDuration: 7.0)
+            return RepMotionProfile(minimumPhaseAngle: 0.24, minimumRate: 0.10,
+                                    reversalDuration: 0.12, minimumRepDuration: 0.45,
+                                    maximumRepDuration: 5.5)
         }
         return nil
     }
@@ -2270,13 +2270,13 @@ private final class RepMotionCounter {
             // Do not calibrate against a stationary wrist. Wait for real movement samples so
             // the learned axis reflects the exercise rather than sensor noise at rest.
             let magnitude = sqrt(sample.rate.reduce(0.0) { $0 + $1 * $1 })
-            if magnitude >= profile.minimumRate * 1.2 {
+            if magnitude >= profile.minimumRate * 1.5 {
                 calibration.append(sample)
             } else if let last = calibration.last,
-                      motion.timestamp - last.timestamp > 0.35 {
+                      motion.timestamp - last.timestamp > 0.5 {
                 calibration.removeAll(keepingCapacity: true)
             }
-            guard calibration.count >= 18 else { return }
+            guard calibration.count >= 20 else { return }
             axis = principalAxis(from: calibration)
             let buffered = calibration
             calibration.removeAll(keepingCapacity: true)
